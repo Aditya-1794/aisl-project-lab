@@ -6,6 +6,7 @@ export interface LabHeaderProps {
   difficulty?: 'Beginner' | 'Intermediate' | 'Advanced';
   time?: string;
   compute?: string;
+  gradedBy?: string;
   colabUrl?: string;
   githubPath?: string;
   author?: string;
@@ -17,6 +18,7 @@ export function LabHeader({
   difficulty = 'Intermediate',
   time = '15-20 mins',
   compute = 'Laptop CPU / Docker',
+  gradedBy = 'A local pytest suite',
   colabUrl,
   author,
 }: LabHeaderProps) {
@@ -24,7 +26,7 @@ export function LabHeader({
     ['Pillar', pillar],
     ['Level', `${difficulty}, ${time}`],
     ['Runs on', compute],
-    ['Graded by', 'A local pytest suite'],
+    ['Graded by', gradedBy],
   ];
   if (author) rows.push(['By', author]);
 

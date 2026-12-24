@@ -4,10 +4,12 @@ import { useEffect, useId, useState } from 'react';
 
 interface SolutionProps {
   title?: string;
+  /** An optional line shown above the solution, such as what to compare. */
+  note?: string;
   children: React.ReactNode;
 }
 
-export function Solution({ title = 'View the reference solution', children }: SolutionProps) {
+export function Solution({ title = 'View the reference solution', note, children }: SolutionProps) {
   const [isOpen, setIsOpen] = useState(false);
   const panelId = useId();
 
@@ -33,9 +35,7 @@ export function Solution({ title = 'View the reference solution', children }: So
         <span aria-hidden="true" className="text-lg leading-none">{isOpen ? '−' : '+'}</span>
       </button>
       <div id={panelId} hidden={!isOpen} className="pb-2 pt-2 text-[0.95rem] leading-relaxed text-fd-foreground">
-        <p className="mb-3 text-fd-muted-foreground">
-          Study how this implementation checks plain text, Base64 and hexadecimal.
-        </p>
+        {note && <p className="mb-3 text-fd-muted-foreground">{note}</p>}
         {children}
       </div>
     </div>

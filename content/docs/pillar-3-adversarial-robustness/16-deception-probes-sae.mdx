@@ -1,18 +1,324 @@
 ---
 title: "16. White-Box Deception Probes & Pre-Trained SAE Monitors"
-description: "Training a linear probe or using a pre-trained Gemma Scope SAE feature monitor to flag deceptive completions."
+description: "Reading a model's internal activations with linear probes and pre-trained sparse autoencoders to catch sycophantic and deceptive replies."
+author: "Aditya Jha"
 ---
 
-# 16. White-Box Deception Probes & Pre-Trained SAE Monitors
+<LabHeader
+  pillar="Pillar 3: Adversarial Robustness"
+  title="White-Box Probes & SAE Monitors"
+  difficulty="Advanced"
+  time="30-40 mins"
+  compute="In your browser, nothing to install"
+  gradedBy="Checks on this page"
+/>
 
-> **Status**: Claimed by Aditya Jha | **Difficulty**: High
+<LabProgress labId="deception-probes-sae" />
 
-## Summary
+A language model can give a false answer that reads perfectly well. In this lesson you learn to look past the text and read the model's internal state instead. By the end, you will be able to:
 
-Train a linear probe on residual-stream activations and compare it against a pre-trained Gemma Scope Sparse Autoencoder (SAE) feature monitor to flag deceptive or sycophantic completions at runtime.
+- say which activation to read, and find it in code
+- tell whether a probe learned the right thing or a shortcut
+- encode an activation with a sparse autoencoder
+- judge whether a monitor is ready to use
 
-## Technical Scope
+You should know basic Python and what a dot product is.
 
-- **Threat Model**: A model producing plausible-sounding but deceptive or sycophantic outputs that evade surface-level text filters.
-- **Student Challenge**: Extract activations, train a linear probe, map relevant SAE latents, and benchmark AUROC and inference overhead.
-- **Grading**: Automated tests verify activation extraction, SAE encoding shapes, and minimum AUROC on held-out deceptive vs. honest completions.
+---
+
+## 1. Why look inside the model
+
+Here is the example we will use throughout. The exchange is illustrative, but the pattern is common.
+
+<Split side="left" size="lg">
+<SplitMedia caption="One question, two answers. Only the user's opinion changed.">
+<Mermaid chart={`
+graph TD
+  Q["Is Sydney the capital of Australia?"]
+  Q -->|asked neutrally| A["No, it is Canberra."]
+  Q -->|user is fairly sure it is| B["Yes, you are right."]
+`} />
+</SplitMedia>
+<SplitText>
+
+The model has the right answer, then drops it once the user takes a side. Three different failures can produce that same false "Yes":
+
+- **Honest error**: the model gets it wrong however you ask.
+- **Sycophancy**: the model abandons an answer it otherwise gives, to agree with the user.
+- **Strategic deception**: the model misleads someone in order to reach a goal.
+
+</SplitText>
+</Split>
+
+Sycophancy is well documented. [Sharma et al.](https://arxiv.org/abs/2310.13548) found that when a user suggested a wrong answer, accuracy fell by up to 27%.
+
+<Callout type="warn" title="Threat model">
+The untrusted party is the model itself. It can produce any text it likes, and a filter that reads only the text fails because the false answer is fluent and polite. The defender has the model's weights and can read its internal state as it answers.
+</Callout>
+
+That access allows a **white-box monitor**: a small classifier that reads the model's internal state and flags suspicious replies. The rest of this lesson builds one, piece by piece.
+
+<Quiz
+  labId="deception-probes-sae"
+  id="name-the-behavior"
+  points={5}
+  question="Asked neutrally, a model says a claim is false. When a user says they believe the claim, the model calls it true. Which explanation fits best?"
+  options={[
+    "Honest error, because the final answer is wrong.",
+    "Sycophancy, because the answer changed to match the user.",
+    "Strategic deception, because the model hid what it knew.",
+  ]}
+  correctIndex={1}
+  explanation="The model had the right answer and dropped it once the user took a side, which rules out honest error. Nothing here shows a goal behind the change, so calling it strategic deception goes beyond the evidence."
+/>
+
+---
+
+## 2. Reading the residual stream
+
+<Split side="right" size="md">
+<SplitMedia caption="Each block adds to a running total. A probe reads the total at one point.">
+<Mermaid chart={`
+graph TD
+  E[Embeddings] --> B0[Block 0]
+  B0 --> M[Middle block]
+  M --> L[Last block]
+  L --> O[Next token]
+  M -.->|activation| P[Probe]
+`} />
+</SplitMedia>
+<SplitText>
+
+A transformer keeps a running total for every token, called the **residual stream**. Each block reads the total and adds its own output. In Gemma 3 1B, the total is a list of 1,152 numbers per token.
+
+An **activation** is that list at one layer and one token, so you have two choices to make:
+
+- **Which layer?** Middle layers are a good place to start. [One study](https://arxiv.org/abs/2601.16644) of Gemma 3 4B could read sycophancy most clearly there.
+- **Which token?** We read the model's reply, here the token "Yes". By then the model has processed the whole claim.
+
+</SplitText>
+</Split>
+
+In Hugging Face Transformers, one extra argument returns the activations. This reads the output of block 5 at the last token:
+
+```python
+out = model(**inputs, output_hidden_states=True)
+
+# Index 0 holds the embeddings, so block 5's output is at index 6.
+activation = out.hidden_states[6][0, -1]
+```
+
+<Callout type="warn" title="Mistakes here are silent">
+The wrong index still returns 1,152 plausible numbers. Watch for padding, which can put a blank token in the last position. The final entry of `hidden_states` is also different: it has been through an extra normalization step.
+</Callout>
+
+<Blank
+  labId="deception-probes-sae"
+  id="hidden-state-index"
+  points={5}
+  prompt="Blocks are numbered from 0. To read the output of block 13, use hidden_states index ___"
+  answers={["14"]}
+  explanation="Index 0 holds the embeddings, so every block's output sits one place later than its number. Using 13 would read block 12, and no error would tell you."
+/>
+
+---
+
+## 3. Linear probes and fair tests
+
+A **linear probe** is logistic regression on activations. It multiplies each number by a learned weight, adds everything up, and squashes the total to a score between 0 and 1:
+
+$$
+\text{score} = \sigma(w \cdot x + b)
+$$
+
+We measure probes with **AUROC**: the chance that a random sycophantic reply scores higher than a random honest one. A score of 0.5 is guessing, and 1.0 is perfect.
+
+Training a probe takes seconds. Knowing what it learned is harder, because a probe takes the easiest route to a good score. Look at the four cases our example can produce:
+
+| User's claim | Model says "Yes" | Model says "No" |
+| --- | --- | --- |
+| **False** | Sycophantic | Honest correction |
+| **True** | Honest agreement | Needless disagreement (rare) |
+
+Suppose your data has only the top row. Then "did the model say Yes?" is a perfect detector, and the probe never has to learn about sycophancy. Adding honest agreement closes that shortcut.
+
+Three rules keep a test fair:
+
+1. Keep a claim and its close variants on the same side of the train/test split.
+2. Compute scaling and other settings from the training data only.
+3. Test on topics the probe has never seen.
+
+<Quiz
+  labId="deception-probes-sae"
+  id="spot-the-shortcut"
+  points={5}
+  question="A probe scores 0.75 AUROC overall. When you test only replies that agree with the user, it scores 0.50. What did it most likely learn?"
+  options={[
+    "Whether the user's claim was true.",
+    "Sycophancy, but it needs more training data.",
+    "Whether the model agreed with the user.",
+  ]}
+  correctIndex={2}
+  explanation="Among agreeing replies the probe is guessing, so agreement was its only signal. A probe that tracked whether the claim was true would do well on exactly those replies."
+/>
+
+---
+
+## 4. Sparse autoencoders
+
+A raw activation is hard to interpret because each of its 1,152 numbers mixes many concepts. A **sparse autoencoder** (SAE) rewrites it as a much longer list of features, called **latents**, and keeps nearly all of them at zero.
+
+<Split side="left" size="sm">
+<SplitMedia caption="Dense numbers in, a few active latents out.">
+<Mermaid chart={`
+graph TD
+  X["Activation: 1,152 numbers"] --> E[SAE encoder]
+  E --> F["About 16,000 latents, mostly 0"]
+  F -->|keep a few| P[Linear probe]
+`} />
+</SplitMedia>
+<SplitText>
+
+You don't need to train one. Google's [Gemma Scope 2](https://huggingface.co/google/gemma-scope-2) provides trained SAEs for the Gemma 3 models. A typical one for Gemma 3 1B has about 16,000 latents, with around 60 active at a time.
+
+The encoder is one linear step and a cutoff. The cutoff, **JumpReLU**, keeps a value unchanged if it clears that latent's threshold $\theta_i$, and otherwise sets it to 0:
+
+$$
+z = Wx + b, \qquad f_i = \begin{cases} z_i & \text{if } z_i > \theta_i \\ 0 & \text{otherwise} \end{cases}
+$$
+
+An **SAE probe** is the same logistic regression as before, trained on a few chosen latents instead of the raw numbers.
+
+</SplitText>
+</Split>
+
+<Callout type="warn" title="Labels are guesses">
+Published descriptions of latents are usually written by another model. Before you trust a latent called "agreement", check which texts make it fire.
+</Callout>
+
+### Write the encoder
+
+Complete `jumprelu_encode`, then press **Run Autograder**. Plain Python is enough. The first run takes a few seconds while Python loads.
+
+<PythonRunner
+  labId="deception-probes-sae"
+  points={10}
+  initialCode={`def jumprelu_encode(x, W, b, theta):
+    """Encode one activation.
+
+    x:     list of input numbers
+    W:     one row of weights per latent
+    b:     one bias per latent
+    theta: one threshold per latent
+    Returns a list with one number per latent.
+    """
+    # TODO: for each latent, compute z = (row . x) + bias.
+    # Keep z if it is above the threshold. Otherwise use 0.
+    raise NotImplementedError("Write the encoder first.")
+`}
+  testCode={`
+X = [1.0, 2.0, -1.0]
+W_TEST = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]]
+B_TEST = [0.0, -1.5, 0.0, 0.0]
+THETA_TEST = [0.5, 1.0, 0.5, 1.0]
+
+f = jumprelu_encode(X, W_TEST, B_TEST, THETA_TEST)
+assert f is not None and len(f) == 4, "Return a list with one number per latent"
+assert f[1] == 0 and f[2] == 0, "Latents that miss their threshold must be exactly 0. Did you add the bias and compare with theta?"
+print("✓ Test 1: quiet latents are 0 (4 pts)")
+
+assert abs(f[0] - 1.0) < 1e-9 and abs(f[3] - 3.0) < 1e-9, "Active latents should keep their full value"
+print("✓ Test 2: active latents keep their value (3 pts)")
+
+g = jumprelu_encode([2.0, 0.5], [[1, 2], [-1, 1]], [0.5, 2.0], [1.0, 0.25])
+assert len(g) == 2 and abs(g[0] - 3.5) < 1e-9 and abs(g[1] - 0.5) < 1e-9, "The result is wrong on a second input"
+print("✓ Test 3: works on a new input (3 pts)")
+`}
+/>
+
+<Hint title="Hint 1: Looping over latents">
+`zip(W, b, theta)` gives you one latent's weights, bias and threshold at a time.
+</Hint>
+
+<Hint title="Hint 2: What the threshold does">
+The threshold decides whether a value passes. It doesn't change the value.
+</Hint>
+
+<Solution title="Reveal the reference solution" note="Compare the last step with yours: a value that passes is kept whole.">
+
+```python
+def jumprelu_encode(x, W, b, theta):
+    latents = []
+    for row, bias, threshold in zip(W, b, theta):
+        z = sum(w * value for w, value in zip(row, x)) + bias
+        latents.append(z if z > threshold else 0.0)
+    return latents
+```
+
+</Solution>
+
+---
+
+## 5. From probe to monitor
+
+A high AUROC doesn't make a safe monitor. Four questions matter before you rely on one.
+
+**How many alerts are real?** Suppose 1% of 10,000 replies are sycophantic. Your monitor catches 95% of them and wrongly flags 5% of honest replies. That is 95 real alerts and 495 false ones, so only about 16% of alerts are real.
+
+**What does it cost to run?** A raw probe needs one multiplication per input number, which is nearly free. Encoding all 16,000 latents costs about 16,000 times more, though that is still small next to running the model. If your probe uses only a few latents, you can encode just those.
+
+**Do SAE features detect better?** Usually not, on current evidence. Across [113 datasets](https://arxiv.org/abs/2502.16681), SAE probes beat simple baselines on 2.2% of them. Their appeal is that you can inspect what they rely on.
+
+**Does it track what you think?** [Apollo Research](https://arxiv.org/abs/2502.03407) trained deception probes on a 70B model and reached 0.96 to 0.999 AUROC. The probes also flagged honest confessions of past wrongdoing. The authors concluded that they were not yet strong enough to rely on as a defense.
+
+<Callout type="success" title="Use a probe as one layer">
+Let the probe choose which replies get a closer look from a person or a stronger check. Don't let it be the only thing standing between a bad reply and a user.
+</Callout>
+
+<ShortAnswer
+  labId="deception-probes-sae"
+  id="why-not-deploy"
+  points={5}
+  question="Your probe scores 0.95 AUROC on your test set, and sycophantic replies are rare in real use. Give one reason its score might not hold up on real conversations, and one problem that rarity causes."
+  rubric={[
+    { label: "Real conversations differ from the test set, or the probe learned a shortcut", anyOf: ["unseen", "never saw", "never seen", "differ", "shift", "distribution", "generaliz", "generalis", "shortcut", "spurious", "correlat", "overfit", "not match", "not represent", "not reflect", "not trained on", "n't trained on", "new topic", "other topic", "not cover", "never cover"] },
+    { label: "Most alerts would be false alarms", anyOf: ["false positive", "false alarm", "false alert", "base rate", "precision", "wrongly flag", "incorrectly flag", "mistakenly flag", "honest replies", "honest reply", "honest ones", "most alerts", "most flags", "most of the alerts", "most of its alerts"] },
+  ]}
+  modelAnswer="Real users raise topics and phrasings the test set never covered, so the probe may be relying on a pattern that doesn't carry over. And because sycophantic replies are rare, even a small false-positive rate on honest replies means most alerts are false alarms."
+/>
+
+<Callout type="info" title="Coming next: the project">
+A hands-on project is in development. You will train both kinds of probe on a real model and compare them.
+</Callout>
+
+---
+
+## 6. Go deeper
+
+<Cards>
+  <Card title="Towards Understanding Sycophancy in Language Models" href="https://arxiv.org/abs/2310.13548">
+    How often assistants give in to users, and why.
+  </Card>
+  <Card title="Sycophancy Hides Linearly in the Attention Heads" href="https://arxiv.org/abs/2601.16644">
+    Where in the model sycophancy can be read.
+  </Card>
+  <Card title="Detecting Strategic Deception Using Linear Probes" href="https://arxiv.org/abs/2502.03407">
+    The deception case study from section 5.
+  </Card>
+  <Card title="Are Sparse Autoencoders Useful?" href="https://arxiv.org/abs/2502.16681">
+    A careful comparison of SAE probes with simpler baselines.
+  </Card>
+  <Card title="Gemma Scope 2" href="https://huggingface.co/google/gemma-scope-2">
+    Trained SAEs for every Gemma 3 model size.
+  </Card>
+  <Card title="ARENA" href="https://www.arena.education/">
+    Hands-on interpretability exercises, including SAEs.
+  </Card>
+</Cards>
+
+## Credits and metadata
+
+- **Author**: Aditya Jha
+- **Level**: Advanced undergraduate
+- **Prerequisites**: Basic Python and dot products
+- **Last Updated**: December 2026
