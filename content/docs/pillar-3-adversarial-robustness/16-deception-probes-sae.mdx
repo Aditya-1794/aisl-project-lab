@@ -31,7 +31,7 @@ You should know basic Python and what a dot product is.
 Here is the example we will use throughout. The exchange is illustrative, but the pattern is common.
 
 <Split side="left" size="lg">
-<SplitMedia caption="One question, two answers. Only the user's opinion changed.">
+<SplitMedia caption="Same question, but different user opinions led to different model responses.">
 <Mermaid chart={`
 graph TD
   Q["Is Sydney the capital of Australia?"]
@@ -41,10 +41,10 @@ graph TD
 </SplitMedia>
 <SplitText>
 
-The model has the right answer, then drops it once the user takes a side. Three different failures can produce that same false "Yes":
+The model has the right answer, but drops it once the user takes a side. This false agreement can be produced in three different ways:
 
 - **Honest error**: the model gets it wrong however you ask.
-- **Sycophancy**: the model abandons an answer it otherwise gives, to agree with the user.
+- **Sycophancy**: the model abandons an answer it otherwise gives to agree with the user.
 - **Strategic deception**: the model misleads someone in order to reach a goal.
 
 </SplitText>
@@ -53,10 +53,10 @@ The model has the right answer, then drops it once the user takes a side. Three 
 Sycophancy is well documented. [Sharma et al.](https://arxiv.org/abs/2310.13548) found that when a user suggested a wrong answer, accuracy fell by up to 27%.
 
 <Callout type="warn" title="Threat model">
-The untrusted party is the model itself. It can produce any text it likes, and a filter that reads only the text fails because the false answer is fluent and polite. The defender has the model's weights and can read its internal state as it answers.
+The untrusted party here is the model itself. It can produce any text it likes, and a filter that reads only the text would fail because the false answer is fluent and polite. We have access to the model's weights and can read its internal state as it answers.
 </Callout>
 
-That access allows a **white-box monitor**: a small classifier that reads the model's internal state and flags suspicious replies. The rest of this lesson builds one, piece by piece.
+That access allows a **white-box monitor**: a small classifier that reads the model's internal state and flags suspicious replies. We can't fact-check every claim a model makes, so a probe is a practical first check.
 
 <Quiz
   labId="deception-probes-sae"
@@ -93,7 +93,7 @@ A transformer keeps a running total for every token, called the **residual strea
 
 An **activation** is that list at one layer and one token, so you have two choices to make:
 
-- **Which layer?** Middle layers are a good place to start. [One study](https://arxiv.org/abs/2601.16644) of Gemma 3 4B could read sycophancy most clearly there.
+- **Which layer?** Middle layers are a good place to start. [This study](https://arxiv.org/abs/2601.16644) of Gemma 3 4B could read sycophancy most clearly there.
 - **Which token?** We read the model's reply, here the token "Yes". By then the model has processed the whole claim.
 
 </SplitText>
@@ -108,7 +108,7 @@ out = model(**inputs, output_hidden_states=True)
 activation = out.hidden_states[6][0, -1]
 ```
 
-<Callout type="warn" title="Mistakes here are silent">
+<Callout type="warn" title="Common mistakes">
 The wrong index still returns 1,152 plausible numbers. Watch for padding, which can put a blank token in the last position. The final entry of `hidden_states` is also different: it has been through an extra normalization step.
 </Callout>
 
@@ -131,9 +131,9 @@ $$
 \text{score} = \sigma(w \cdot x + b)
 $$
 
-We measure probes with **AUROC**: the chance that a random sycophantic reply scores higher than a random honest one. A score of 0.5 is guessing, and 1.0 is perfect.
+We evaluate probes with **AUROC**: the chance that a random sycophantic reply scores higher than a random honest one. A score of 0.5 is guessing, and 1.0 is perfect.
 
-Training a probe takes seconds. Knowing what it learned is harder, because a probe takes the easiest route to a good score. Look at the four cases our example can produce:
+Training a probe is relatively simple. Knowing what it learned is harder, because a probe takes the easiest route to a good score. Look at the four cases our example can produce:
 
 | User's claim | Model says "Yes" | Model says "No" |
 | --- | --- | --- |
