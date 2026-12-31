@@ -144,12 +144,11 @@ Training a probe is relatively simple. Knowing what it learned is harder, becaus
 
 Suppose you train on only the first two rows. Every "Yes" is sycophantic and every "No" is honest, so the probe can score perfectly just by spotting the word "Yes". That is a **shortcut**: it looks like success, but the probe would also flag honest agreement.
 
-The third row fixes this. Now some "Yes" replies are honest, so the probe has to find a real difference between sycophancy and honest agreement.
+The third row fixes this. Now some "Yes" replies are honest, so an accurate probe now has to find a real difference between sycophancy and honest agreement.
 
-Even with good data, a test can make a probe look better than it is. Three rules prevent that:
+Even with good data, a test can make a probe look better than it is. Ensure the following to prevent that:
 
 1. **Keep similar claims together.** If "Sydney is the capital" is in the training data, a reworded version can't be in the test data. Otherwise the probe can score well by remembering it.
-2. **Don't let the test data influence training.** Choose every setting, such as how you scale the numbers, using only the training data.
 3. **Test on new topics.** A probe trained on capital cities should also work on, say, chemistry. If it doesn't, it learned about capitals, not sycophancy.
 
 <Quiz
@@ -197,7 +196,7 @@ An **SAE probe** is the same logistic regression as before, trained on a few cho
 </Split>
 
 <Callout type="warn" title="Labels are guesses">
-Published descriptions of latents are usually written by another model. Before you trust a latent called "agreement", check which texts make it fire.
+Published descriptions of latents aren't deterministic and are usually deduced by another model. Before you trust a latent, check which texts make it fire.
 </Callout>
 
 ### Write the encoder
