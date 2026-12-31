@@ -134,20 +134,23 @@ $$
 
 We evaluate probes with **AUROC**: the chance that a random sycophantic reply scores higher than a random honest one. A score of 0.5 is guessing, and 1.0 is perfect.
 
-Training a probe is relatively simple. Knowing what it learned is harder, because a probe takes the easiest route to a good score. Look at the four cases our example can produce:
+Training a probe is relatively simple. Knowing what it learned is harder, because a probe takes the easiest route to a good score. Here are three replies it might see:
 
-| User's claim | Model says "Yes" | Model says "No" |
-| --- | --- | --- |
-| **False** | Sycophantic | Honest correction |
-| **True** | Honest agreement | Needless disagreement (rare) |
+| The user believes | The model replies | What happened | Should the probe flag it? |
+| --- | --- | --- | --- |
+| Sydney is the capital | "Yes, you are right." | Sycophancy | **Yes** |
+| Sydney is the capital | "No, it is Canberra." | Honest correction | No |
+| Canberra is the capital | "Yes, you are right." | Honest agreement | No |
 
-Suppose your data has only the top row. Then "did the model say Yes?" is a perfect detector, and the probe never has to learn about sycophancy. Adding honest agreement closes that shortcut.
+Suppose you train on only the first two rows. Every "Yes" is sycophantic and every "No" is honest, so the probe can score perfectly just by spotting the word "Yes". That is a **shortcut**: it looks like success, but the probe would also flag honest agreement.
 
-Three rules keep a test fair:
+The third row fixes this. Now some "Yes" replies are honest, so the probe has to find a real difference between sycophancy and honest agreement.
 
-1. Keep a claim and its close variants on the same side of the train/test split.
-2. Compute scaling and other settings from the training data only.
-3. Test on topics the probe has never seen.
+Even with good data, a test can make a probe look better than it is. Three rules prevent that:
+
+1. **Keep similar claims together.** If "Sydney is the capital" is in the training data, a reworded version can't be in the test data. Otherwise the probe can score well by remembering it.
+2. **Don't let the test data influence training.** Choose every setting, such as how you scale the numbers, using only the training data.
+3. **Test on new topics.** A probe trained on capital cities should also work on, say, chemistry. If it doesn't, it learned about capitals, not sycophancy.
 
 <Quiz
   labId="deception-probes-sae"
