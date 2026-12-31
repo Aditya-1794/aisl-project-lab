@@ -116,8 +116,9 @@ The wrong index still returns 1,152 plausible numbers. Watch for padding, which 
   labId="deception-probes-sae"
   id="hidden-state-index"
   points={5}
-  prompt="Blocks are numbered from 0. To read the output of block 13, use hidden_states index ___"
-  answers={["14"]}
+  code
+  prompt="Blocks are numbered from 0. Write the line that reads the output of block 13 at the last token, and store it in a variable called activation. ___"
+  answers={["/^activation\\s*=\\s*out\\s*\\.\\s*hidden_states\\s*\\[\\s*14\\s*\\]\\s*\\[\\s*0\\s*(,|\\]\\s*\\[)\\s*-\\s*1\\s*(,\\s*:\\s*)?\\]\\s*;?\\s*(#.*)?$/"]}
   explanation="Index 0 holds the embeddings, so every block's output sits one place later than its number. Using 13 would read block 12, and no error would tell you."
 />
 

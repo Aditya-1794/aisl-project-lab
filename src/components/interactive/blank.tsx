@@ -12,6 +12,8 @@ interface BlankProps {
   labId?: string;
   id?: string;
   points?: number;
+  /** Shows a full-width box for a line of code, in place of a short blank. */
+  code?: boolean;
 }
 
 function matches(input: string, answers: string[]) {
@@ -33,7 +35,7 @@ function slug(s: string) {
   return 'blank-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
 }
 
-export function Blank({ prompt, answers, explanation, labId, id, points = 5 }: BlankProps) {
+export function Blank({ prompt, answers, explanation, labId, id, points = 5, code = false }: BlankProps) {
   const uid = useId();
   const itemId = id ?? slug(prompt);
   const [value, setValue] = useState('');
@@ -77,7 +79,7 @@ export function Blank({ prompt, answers, explanation, labId, id, points = 5 }: B
   return (
     <form onSubmit={check} className="not-prose my-8 border-t-2 border-fd-foreground bg-fd-muted/60 px-5 pb-5 pt-4" noValidate>
       <div className="flex items-baseline justify-between gap-4">
-        <p className="text-sm font-semibold text-fd-primary">Fill in the blank</p>
+        <p className="text-sm font-semibold text-fd-primary">{code ? 'Write the code' : 'Fill in the blank'}</p>
         {labId && (
           <p className={`text-sm font-medium [font-variant-numeric:tabular-nums] ${earned > 0 ? 'text-fd-success' : 'text-fd-muted-foreground'}`}>
             {earned} / {points} points
@@ -98,7 +100,9 @@ export function Blank({ prompt, answers, explanation, labId, id, points = 5 }: B
           autoCapitalize="off"
           spellCheck={false}
           aria-invalid={result === 'wrong'}
-          className={`mx-2 inline-block w-44 border-0 border-b-2 bg-fd-background px-2 py-0.5 text-center font-mono text-base font-medium text-fd-foreground outline-none focus-visible:border-fd-primary ${
+          className={`border-0 border-b-2 bg-fd-background px-2 font-mono text-base font-medium text-fd-foreground outline-none focus-visible:border-fd-primary ${
+            code ? 'mt-3 block w-full py-2 text-left' : 'mx-2 inline-block w-44 py-0.5 text-center'
+          } ${
             result === 'right' ? 'border-fd-success' : result === 'wrong' ? 'border-fd-error' : 'border-fd-foreground'
           }`}
         />
