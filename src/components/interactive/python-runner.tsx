@@ -159,23 +159,54 @@ json.dumps({'out': _stdout_buffer.getvalue() + _stderr_buffer.getvalue(), 'faile
     setStatus('idle');
   };
 
-  // Support Tab key for indentation
+  // Editor keys that behave like a code editor: Tab and Shift+Tab move by one indent level,
+  // and Enter keeps the current line's indentation (plus one level after a colon).
+  const INDENT = 4;
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Tab') {
+    if (e.key !== 'Tab' && e.key !== 'Enter') return;
+    const target = e.currentTarget;
+    const start = target.selectionStart;
+    const end = target.selectionEnd;
+    const lineStart = code.lastIndexOf('\n', start - 1) + 1;
+    const lineText = code.slice(lineStart, start);
+    const indentOfLine = lineText.match(/^ */)?.[0].length ?? 0;
+
+    let next: string;
+    let caret: number;
+
+    if (e.key === 'Enter') {
       e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-
-      const newCode = code.substring(0, start) + '    ' + code.substring(end);
-      setCode(newCode);
-
-      setTimeout(() => {
-        if (textareaRef.current) {
-          textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 4;
-        }
-      }, 0);
+      const extra = lineText.trimEnd().endsWith(':') ? INDENT : 0;
+      const insert = '\n' + ' '.repeat(indentOfLine + extra);
+      next = code.slice(0, start) + insert + code.slice(end);
+      caret = start + insert.length;
+    } else if (e.shiftKey) {
+      e.preventDefault();
+      const remove = Math.min(indentOfLine % INDENT || INDENT, indentOfLine);
+      next = code.slice(0, lineStart) + code.slice(lineStart + remove);
+      caret = Math.max(lineStart, start - remove);
+    } else {
+      e.preventDefault();
+      if (start !== end) {
+        // Indent every selected line by one level.
+        const blockEnd = code.indexOf('\n', end - 1) === -1 ? code.length : code.indexOf('\n', end - 1);
+        const block = code.slice(lineStart, blockEnd);
+        const indented = block.split('\n').map((l) => ' '.repeat(INDENT) + l).join('\n');
+        next = code.slice(0, lineStart) + indented + code.slice(blockEnd);
+        caret = start + INDENT;
+      } else {
+        const pad = INDENT - ((start - lineStart) % INDENT);
+        next = code.slice(0, start) + ' '.repeat(pad) + code.slice(end);
+        caret = start + pad;
+      }
     }
+
+    setCode(next);
+    setTimeout(() => {
+      if (textareaRef.current) {
+        textareaRef.current.selectionStart = textareaRef.current.selectionEnd = caret;
+      }
+    }, 0);
   };
 
   return (

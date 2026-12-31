@@ -207,17 +207,15 @@ Complete `jumprelu_encode`, then press **Run Autograder**. Plain Python is enoug
   labId="deception-probes-sae"
   points={10}
   initialCode={`def jumprelu_encode(x, W, b, theta):
-    """Encode one activation.
+      """Encode one activation.
 
-    x:     list of input numbers
-    W:     one row of weights per latent
-    b:     one bias per latent
-    theta: one threshold per latent
-    Returns a list with one number per latent.
-    """
-    # TODO: for each latent, compute z = (row . x) + bias.
-    # Keep z if it is above the threshold. Otherwise use 0.
-    raise NotImplementedError("Write the encoder first.")
+      x:     list of input numbers
+      W:     one row of weights per latent
+      b:     one bias per latent
+      theta: one threshold per latent
+      Returns a list with one number per latent.
+      """
+      # TODO: calculate z for each latent, then decide what to keep.
 `}
   testCode={`
 X = [1.0, 2.0, -1.0]
