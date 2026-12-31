@@ -209,13 +209,13 @@ Complete `jumprelu_encode`, then press **Run Autograder**. Plain Python is enoug
   initialCode={`def jumprelu_encode(x, W, b, theta):
       """Encode one activation.
 
-      x:     list of input numbers
-      W:     one row of weights per latent
+      x:     list of input numbers (a token's activations)
+      W:     2D array with one row of weights per latent
       b:     one bias per latent
       theta: one threshold per latent
       Returns a list with one number per latent.
       """
-      # TODO: calculate z for each latent, then decide what to keep.
+      # TODO: calculate z for each latent, then decide which to keep.
 `}
   testCode={`
 X = [1.0, 2.0, -1.0]
