@@ -238,7 +238,7 @@ print("✓ Test 3: works on a new input (3 pts)")
 />
 
 <Hint title="Hint 1: Looping over latents">
-`zip(W, b, theta)` gives you one latent's weights, bias and threshold at a time.
+Use a loop over the latents, such as `for i in range(len(W))`. Inside it, `W[i]`, `b[i]` and `theta[i]` are that latent's values.
 </Hint>
 
 <Hint title="Hint 2: What the threshold does">
